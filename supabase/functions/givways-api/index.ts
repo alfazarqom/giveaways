@@ -1,12 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { jwtVerify } from "npm:jose@5.9.6";
+import * as bcrypt from "npm:bcryptjs@2.4.3";
 
 const allowedOrigins = (Deno.env.get("GIVWAYS_ALLOWED_ORIGINS") ?? "https://alfazarqom.github.io,http://localhost:5173")
   .split(",").map((value) => value.trim()).filter(Boolean);
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const jwtSecretValue = Deno.env.get("GIVWAYS_JWT_SECRET") ?? "";
-const jwtSecret = new TextEncoder().encode(jwtSecretValue);
 const db = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
 
 function response(req: Request, body: unknown, status = 200) {
@@ -21,17 +19,18 @@ function response(req: Request, body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-async function authenticate(req: Request, adminOnly = false) {
-  const header = req.headers.get("Authorization") ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!token || jwtSecret.length < 32) throw new Error("UNAUTHORIZED");
-  const { payload } = await jwtVerify(token, jwtSecret);
-  const phone = String(payload.sub ?? "");
+async function authenticate(body: Record<string, unknown>, adminOnly = false) {
+  const rawPhone = String(body.phone ?? "").replace(/\D/g, "");
+  let digits = rawPhone.startsWith("62") ? rawPhone.slice(2) : rawPhone;
+  digits = digits.replace(/^0+/, "");
+  const phone = digits ? "+62" + digits : "";
+  const password = String(body.password ?? "");
+  if (!/^\+62[0-9]{8,13}$/.test(phone) || !password || password.length > 72) throw new Error("UNAUTHORIZED");
   const { data, error } = await db.from("givways_users")
-    .select("phone,name,role,status,session_version")
+    .select("phone,name,password_hash,role,status")
     .eq("phone", phone).maybeSingle();
-  if (error || !data || data.status !== "active" || data.session_version !== payload.sv) {
-    throw new Error("SESSION_INVALID");
+  if (error || !data || data.status !== "active" || !(await bcrypt.compare(password, data.password_hash))) {
+    throw new Error("UNAUTHORIZED");
   }
   if (adminOnly && data.role !== "admin") throw new Error("FORBIDDEN");
   return data;
@@ -43,7 +42,7 @@ const isUuid = (value: unknown) =>
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return response(req, { ok: true });
   if (req.method !== "POST") return response(req, { error: "METHOD_NOT_ALLOWED" }, 405);
-  if (!supabaseUrl || !serviceRoleKey || jwtSecret.length < 32) {
+  if (!supabaseUrl || !serviceRoleKey) {
     return response(req, { error: "SERVER_CONFIGURATION_ERROR" }, 500);
   }
   const size = Number(req.headers.get("Content-Length") ?? 0);
@@ -63,7 +62,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "admin_campaigns") {
-      await authenticate(req, true);
+      await authenticate(body, true);
       const { data, error } = await db.from("givways_campaigns").select("id,title,description,status,start_at,end_at,drawn_at,givways_prizes(id,name,quantity)").order("created_at", { ascending: false });
       if (error) throw new Error("CAMPAIGNS_UNAVAILABLE");
       return response(req, { campaigns: data ?? [] });
@@ -82,7 +81,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "join") {
-      const user = await authenticate(req);
+      const user = await authenticate(body);
       if (!isUuid(body.campaign_id)) return response(req, { error: "INVALID_CAMPAIGN_ID" }, 400);
       const { data: campaign, error: campaignError } = await db.from("givways_campaigns")
         .select("id,status,start_at,end_at").eq("id", body.campaign_id).maybeSingle();
@@ -101,7 +100,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "my_entries") {
-      const user = await authenticate(req);
+      const user = await authenticate(body);
       const { data, error } = await db.from("givways_entries")
         .select("id,campaign_id,created_at,givways_campaigns(id,title,image_url,status,end_at)")
         .eq("user_phone", user.phone).order("created_at", { ascending: false });
@@ -118,7 +117,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "admin_campaign_save") {
-      await authenticate(req, true);
+      await authenticate(body, true);
       const title = String(body.title ?? "").trim();
       if (title.length < 2 || title.length > 160) return response(req, { error: "INVALID_TITLE" }, 400);
       const payload = {
@@ -140,7 +139,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "admin_prize_save") {
-      await authenticate(req, true);
+      await authenticate(body, true);
       if (!isUuid(body.campaign_id)) return response(req, { error: "INVALID_CAMPAIGN_ID" }, 400);
       const name = String(body.name ?? "").trim();
       const quantity = Number(body.quantity ?? 1);
@@ -163,7 +162,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "admin_campaign_status") {
-      await authenticate(req, true);
+      await authenticate(body, true);
       if (!isUuid(body.campaign_id) || !["active", "completed", "cancelled"].includes(body.status)) {
         return response(req, { error: "INVALID_CAMPAIGN_STATUS" }, 400);
       }
