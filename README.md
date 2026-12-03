@@ -18,6 +18,7 @@ Mobile-first PWA for free giveaway campaigns with User and Admin roles.
 
 ## Edge Functions
 - `givways-auth` — register, login and session validation.
+- `givways-api` — public campaign data and authenticated campaign/entry operations.
 - `givways-draw` — secure campaign draw, restricted to administrators.
 
 ## Local development
@@ -26,13 +27,24 @@ npm install
 npm run dev
 ```
 
-Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env.local`. Configure Edge Function secrets `GIVWAYS_JWT_SECRET` (at least 32 characters) and `GIVWAYS_ALLOWED_ORIGINS` (comma-separated allowed origins) alongside Supabase's server-provided URL and service-role key. Never expose service-role credentials to the frontend.
+The frontend Supabase URL and publishable key are hardcoded in `src/App.tsx` for the public GitHub Pages build. The publishable key is intended for browser use; database access must remain protected by RLS and server-side authorization. Never expose the Supabase service-role key or `GIVWAYS_JWT_SECRET` in frontend code.
+
+Configure these secrets in Supabase Edge Function Secrets:
+- `GIVWAYS_JWT_SECRET` — strong random signing secret shared by the custom-auth functions.
+- `GIVWAYS_ALLOWED_ORIGINS` — comma-separated allowed origins, including `https://alfazarqom.github.io` and the local development origin if needed.
 
 ## GitHub Pages
-The Vite base path is configured for `/giveaways/`. Build with `npm run build`.
+- Production URL: https://alfazarqom.github.io/giveaways/
+- Source branch: `main`
+- Vite base path: `/giveaways/`
+- Routing: `HashRouter`, compatible with static hosting.
+- Workflow: `.github/workflows/ci-pages.yml`
+- Every push to `main` runs typecheck, Vite build, Edge Function checks, then deploys `dist` to GitHub Pages after validation passes.
 
-## Security notes
-- Never commit Supabase service-role keys or JWT secrets.
-- Custom authentication secrets must be configured as Supabase Edge Function secrets.
-- Keep table access behind the policies and server-side checks in the migration/functions.
-- The migration is committed only; it has not been applied to any Supabase project.
+In repository settings, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** if it is not already selected.
+
+## Supabase production
+Project: `mvwflakurihhakdrlteg`  
+URL: https://mvwflakurihhakdrlteg.supabase.co
+
+The Giveaway migration has been applied and the `givways-auth`, `givways-api`, and `givways-draw` Edge Functions have been deployed to this project.
