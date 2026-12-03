@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { compare, hash } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
+import * as bcrypt from "npm:bcryptjs@2.4.3";
 import { SignJWT, jwtVerify } from "npm:jose@5.9.6";
 
 const corsHeaders = {
@@ -59,11 +59,11 @@ Deno.serve(async (req: Request) => {
       const phone = normalizePhone(body.phone);
       const name = String(body.name ?? "").trim();
       const password = String(body.password ?? "");
-      if (!/^\+?[0-9]{8,15}$/.test(phone) || name.length < 2 || name.length > 80 || password.length < 10) {
+      if (!/^\\+?[0-9]{8,15}$/.test(phone) || name.length < 2 || name.length > 80 || password.length < 10) {
         return json({ error: "INVALID_REGISTRATION_DATA", message: "Nomor telepon, nama, atau password tidak memenuhi ketentuan." }, 400);
       }
 
-      const passwordHash = await hash(password);
+      const passwordHash = await bcrypt.hash(password, 10);
       const { data, error } = await db.from("givways_users")
         .insert({ phone, name, password_hash: passwordHash })
         .select("phone,name,role,status,session_version")
@@ -90,7 +90,7 @@ Deno.serve(async (req: Request) => {
         console.error("givways-auth login database error:", error.message);
         return json({ error: "LOGIN_FAILED", message: "Login gagal diproses. Silakan coba kembali." }, 500);
       }
-      if (!data || data.status !== "active" || !(await compare(password, data.password_hash))) {
+      if (!data || data.status !== "active" || !(await bcrypt.compare(password, data.password_hash))) {
         return json({ error: "INVALID_CREDENTIALS", message: "Nomor telepon atau password salah." }, 401);
       }
       const token = await issueToken(data.phone, data.role, data.session_version);
