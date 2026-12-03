@@ -1,5 +1,4 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import * as bcrypt from "npm:bcryptjs@2.4.3";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,11 +14,19 @@ const db = createClient(
   { auth: { persistSession: false } },
 );
 
-function normalizePhone(value: unknown) {
-  let digits = String(value ?? "").replace(/\D/g, "");
-  if (digits.startsWith("62")) digits = digits.slice(2);
+async function authenticateAdmin(phoneValue: unknown, tokenValue: unknown) {
+  const rawPhone = String(phoneValue ?? "").replace(/\D/g, "");
+  let digits = rawPhone.startsWith("62") ? rawPhone.slice(2) : rawPhone;
   digits = digits.replace(/^0+/, "");
-  return digits ? "+62" + digits : "";
+  const phone = digits ? "+62" + digits : "";
+  const token = String(tokenValue ?? "");
+  if (!/^\+62[0-9]{8,13}$/.test(phone) || !token) return false;
+  const { data, error } = await db.from("givways_users").select("role,status,metadata").eq("phone", phone).maybeSingle();
+  const metadata = data?.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata) ? data.metadata as Record<string, unknown> : {};
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const tokenHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const expiresAt = Date.parse(String(metadata.givways_session_expires_at ?? ""));
+  return !error && !!data && data.status === "active" && data.role === "admin" && metadata.givways_session_hash === tokenHash && Number.isFinite(expiresAt) && expiresAt > Date.now();
 }
 
 Deno.serve(async (req: Request) => {
@@ -27,18 +34,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
   try {
     const body = await req.json();
-    const phone = normalizePhone(body.phone);
-    const password = String(body.password ?? "");
-    if (!/^\+62[0-9]{8,13}$/.test(phone) || !password || password.length > 72)
-      return json({ error: "UNAUTHORIZED" }, 401);
-
-    const { data: user, error: userError } = await db.from("givways_users")
-      .select("phone,password_hash,role,status")
-      .eq("phone", phone).maybeSingle();
-    if (userError || !user || user.status !== "active" || user.role !== "admin" ||
-      !(await bcrypt.compare(password, user.password_hash))) {
-      return json({ error: "FORBIDDEN" }, 403);
-    }
+    if (!(await authenticateAdmin(body.phone, body.session_token))) return json({ error: "FORBIDDEN" }, 403);
 
     const campaignId = String(body.campaign_id ?? "");
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(campaignId))
