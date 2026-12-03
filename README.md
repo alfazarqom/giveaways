@@ -26,7 +26,7 @@ npm install
 npm run dev
 ```
 
-Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env.local` when connecting the frontend to a Supabase project.
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env.local`. Configure Edge Function secrets `GIVWAYS_JWT_SECRET` (at least 32 characters) and `GIVWAYS_ALLOWED_ORIGINS` (comma-separated allowed origins) alongside Supabase's server-provided URL and service-role key. Never expose service-role credentials to the frontend.
 
 ## GitHub Pages
 The Vite base path is configured for `/giveaways/`. Build with `npm run build`.
