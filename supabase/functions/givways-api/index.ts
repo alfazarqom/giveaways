@@ -55,7 +55,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "campaigns") {
       const { data, error } = await db.from("givways_campaigns")
-        .select("id,title,description,image_url,status,start_at,end_at,created_at")
+        .select("id,title,description,image_url,status,start_at,end_at,created_at,givways_prizes(id,name,quantity)")
         .in("status", ["active", "scheduled"])
         .order("created_at", { ascending: false });
       if (error) throw new Error("CAMPAIGNS_UNAVAILABLE");
