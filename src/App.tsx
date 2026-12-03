@@ -6,13 +6,12 @@ type Campaign = { id: string; title: string; description?: string; image_url?: s
 type Entry = { id: string; created_at: string; givways_campaigns?: { title: string; status: string } };
 type Winner = { id: string; drawn_at: string; givways_prizes?: { name: string }; givways_campaigns?: { title: string } };
 
-const base = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const base = "https://mvwflakurihhakdrlteg.supabase.co";
+const key = "sb_publishable_nGBEVnx4ZFHEe-ne3SzeOw_y3Lpt4nd";
 const authUrl = base + "/functions/v1/givways-auth";
 const apiUrl = base + "/functions/v1/givways-api";
 const drawUrl = base + "/functions/v1/givways-draw";
 async function call<T>(url: string, body: Record<string, unknown>, token?: string): Promise<T> {
-  if (!base || !key) throw new Error("Backend belum dikonfigurasi. Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY.");
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", apikey: key, ...(token ? { Authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new Error(data.message || data.error || "Permintaan gagal.");
