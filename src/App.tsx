@@ -11,6 +11,8 @@ const key = "sb_publishable_nGBEVnx4ZFHEe-ne3SzeOw_y3Lpt4nd";
 const authUrl = base + "/functions/v1/givways-auth";
 const apiUrl = base + "/functions/v1/givways-api";
 const drawUrl = base + "/functions/v1/givways-draw";
+const SESSION_KEY = "givways_session_v1";
+type StoredSession = { phone: string; session_token: string; user: User };
 async function call<T>(url: string, body: Record<string, unknown>): Promise<T> {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", apikey: key }, body: JSON.stringify(body) });
   const data = await res.json();
@@ -27,7 +29,7 @@ const normalizeLocalPhone = (value: string) => {
 
 export default function App() {
   const [tab, setTab] = useState("Beranda");
-  const [credentials, setCredentials] = useState<{ phone: string; password: string } | null>(null);
+  const [credentials, setCredentials] = useState<{ phone: string; session_token: string } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -64,11 +66,24 @@ export default function App() {
     let active = true;
     (async () => {
       try {
+        const stored = localStorage.getItem(SESSION_KEY);
+        if (stored) {
+          try {
+            const session = JSON.parse(stored) as StoredSession;
+            if (session.phone && session.session_token && session.user) {
+              await call<{ entries: Entry[] }>(apiUrl, { action: "my_entries", phone: session.phone, session_token: session.session_token });
+              if (active) {
+                setCredentials({ phone: session.phone, session_token: session.session_token });
+                setUser(session.user);
+                await refresh({ phone: session.phone, session_token: session.session_token });
+              }
+            } else localStorage.removeItem(SESSION_KEY);
+          } catch { localStorage.removeItem(SESSION_KEY); }
+        }
         const c = await call<{ campaigns: Campaign[] }>(apiUrl, { action: "campaigns" });
         if (active) setCampaigns(c.campaigns);
         const publicWinners = await call<{ winners: Winner[] }>(apiUrl, { action: "winners" });
         if (active) setWinners(publicWinners.winners);
-        // Login is intentionally not persisted: this app does not create server sessions.
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : "Gagal memuat aplikasi.");
       } finally { if (active) setLoading(false); }
@@ -80,15 +95,20 @@ export default function App() {
     event.preventDefault(); setBusy(true); setError(""); setMessage("");
     try {
       const loginCredentials = { phone: "+62" + phone, password };
-      const result = await call<{ user: User }>(authUrl, { action: mode, ...loginCredentials, ...(mode === "register" ? { name } : {}) });
-      setCredentials(loginCredentials); setUser(result.user);
-      await refresh(loginCredentials); setTab("Beranda"); setPassword(""); setMessage("Berhasil masuk.");
+      const result = await call<{ user: User; session_token: string }>(authUrl, { action: mode, ...loginCredentials, ...(mode === "register" ? { name } : {}) });
+      const session = { phone: result.user.phone, session_token: result.session_token };
+      setCredentials(session); setUser(result.user);
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, user: result.user } satisfies StoredSession));
+      await refresh(session); setTab("Beranda"); setPassword(""); setMessage("Berhasil masuk.");
     } catch (e) { setError(e instanceof Error ? e.message : "Autentikasi gagal."); }
     finally { setBusy(false); }
   }
 
   async function logout() {
     setBusy(true);
+    try { if (credentials) await call<{ success: boolean }>(authUrl, { action: "logout", ...credentials }); }
+    catch { /* Clear local session even if offline. */ }
+    localStorage.removeItem(SESSION_KEY);
     setCredentials(null); setUser(null); setEntries([]); setTab("Beranda"); setBusy(false);
   }
 
