@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import * as bcrypt from "npm:bcryptjs@2.4.3";
+import bcrypt from "npm:bcryptjs@2.4.3";
 
 const allowedOrigins = (Deno.env.get("GIVWAYS_ALLOWED_ORIGINS") ?? "https://alfazarqom.github.io,http://localhost:5173")
   .split(",").map((value) => value.trim()).filter(Boolean);
@@ -49,7 +49,16 @@ Deno.serve(async (req: Request) => {
   if (size > 16384) return response(req, { error: "REQUEST_TOO_LARGE" }, 413);
 
   try {
-    const body = await req.json();
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await req.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return response(req, { error: "INVALID_REQUEST" }, 400);
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return response(req, { error: "INVALID_JSON" }, 400);
+    }
     const action = String(body.action ?? "");
 
     if (action === "campaigns") {
@@ -176,7 +185,8 @@ Deno.serve(async (req: Request) => {
     return response(req, { error: "UNKNOWN_ACTION" }, 400);
   } catch (error) {
     const message = error instanceof Error ? error.message : "REQUEST_FAILED";
-    const status = message === "UNAUTHORIZED" || message === "SESSION_INVALID" ? 401 : message === "FORBIDDEN" ? 403 : 400;
-    return response(req, { error: message }, status);
+    console.error("givways-api request failed:", error);
+    const status = message === "UNAUTHORIZED" || message === "SESSION_INVALID" ? 401 : message === "FORBIDDEN" ? 403 : 500;
+    return response(req, { error: status === 500 ? "INTERNAL_SERVER_ERROR" : message }, status);
   }
 });
