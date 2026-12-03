@@ -24,13 +24,23 @@ async function call<T>(url: string, body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 async function getPublicTable<T>(table: "givways_campaigns" | "givways_prizes" | "givways_entries" | "givways_winners"): Promise<T[]> {
-  const response = await fetch(`${publicDataUrl}?table=${table}&limit=500`, {
-    method: "GET",
-    headers: { apikey: key },
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Gagal memuat data publik.");
-  return result.data as T[];
+  const rows: T[] = [];
+  let offset = 0;
+  while (true) {
+    const response = await fetch(`${publicDataUrl}?table=${table}&limit=500&offset=${offset}`, {
+      method: "GET",
+      headers: { apikey: key },
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Gagal memuat data publik.");
+    if (!Array.isArray(result.data)) throw new Error("Format data publik tidak valid.");
+    rows.push(...result.data as T[]);
+    const nextOffset = result.pagination?.next_offset;
+    if (nextOffset === null || nextOffset === undefined) break;
+    if (!Number.isInteger(nextOffset) || nextOffset <= offset) throw new Error("Pagination data publik tidak valid.");
+    offset = nextOffset;
+  }
+  return rows;
 }
 const date = (s?: string) => s ? new Date(s).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "—";
 const normalizeLocalPhone = (value: string) => {
@@ -88,13 +98,19 @@ export default function App() {
       .sort((a, b) => new Date(b.drawn_at).getTime() - new Date(a.drawn_at).getTime()));
     if (currentCredentials) {
       try {
-        const admin = await call<{ campaigns: Omit<Campaign, "prizes" | "entry_count">[] }>(
+        const admin = await call<{
+          campaigns: (Omit<Campaign, "prizes" | "entry_count"> & {
+            givways_prizes?: Array<Pick<Prize, "id" | "name" | "quantity">>;
+          })[];
+        }>(
           apiUrl,
           { action: "admin_campaigns", ...currentCredentials },
         );
-        setCampaigns(admin.campaigns.map((campaign) => ({
+        setCampaigns(admin.campaigns.map(({ givways_prizes, ...campaign }) => ({
           ...campaign,
-          prizes: prizeRows.filter((prize) => prize.campaign_id === campaign.id),
+          prizes: givways_prizes
+            ? givways_prizes.map((prize) => ({ ...prize, campaign_id: campaign.id }))
+            : prizeRows.filter((prize) => prize.campaign_id === campaign.id),
           entry_count: entryRows.filter((entry) => entry.campaign_id === campaign.id).length,
         })));
       } catch {
