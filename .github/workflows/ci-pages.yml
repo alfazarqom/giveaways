@@ -36,6 +36,7 @@ jobs:
           deno check supabase/functions/givways-auth/index.ts
           deno check supabase/functions/givways-api/index.ts
           deno check supabase/functions/givways-draw/index.ts
+          deno check supabase/functions/givways-public-data/index.ts
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
