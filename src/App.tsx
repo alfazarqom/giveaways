@@ -40,14 +40,15 @@ export default function App() {
   const [message, setMessage] = useState("");
 
   async function refresh(currentToken = token) {
-    const [c] = await Promise.all([call<{ campaigns: Campaign[] }>(apiUrl, { action: "campaigns" })]);
-    setCampaigns(c.campaigns);
+    const [c, w] = await Promise.all([
+      call<{ campaigns: Campaign[] }>(apiUrl, { action: "campaigns" }),
+      call<{ winners: Winner[] }>(apiUrl, { action: "winners" }),
+    ]);
+    setCampaigns(c.campaigns); setWinners(w.winners);
     if (currentToken) {
-      const [e, w] = await Promise.all([
-        call<{ entries: Entry[] }>(apiUrl, { action: "my_entries" }, currentToken),
-        call<{ winners: Winner[] }>(apiUrl, { action: "winners" }, currentToken),
-      ]);
-      setEntries(e.entries); setWinners(w.winners);
+      try { const admin = await call<{ campaigns: Campaign[] }>(apiUrl, { action: "admin_campaigns" }, currentToken); setCampaigns(admin.campaigns); } catch { /* non-admin users see public campaigns */ }
+      const e = await call<{ entries: Entry[] }>(apiUrl, { action: "my_entries" }, currentToken);
+      setEntries(e.entries);
     }
   }
 
