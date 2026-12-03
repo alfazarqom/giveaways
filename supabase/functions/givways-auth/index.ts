@@ -73,7 +73,7 @@ Deno.serve(async (req: Request) => {
       return json({ user: { phone: data.phone, name: data.name, role: data.role }, token }, 200);
     }
 
-    if (action === "validate") {
+    if (action === "logout") {\n      const token = String(body.token ?? "");\n      const { payload } = await jwtVerify(token, secret);\n      const phone = String(payload.sub ?? "");\n      const { data, error } = await db.from("givways_users").select("session_version").eq("phone", phone).maybeSingle();\n      if (error || !data || data.session_version !== payload.sv) return json({ error: "SESSION_INVALID" }, 401);\n      const { error: updateError } = await db.from("givways_users").update({ session_version: data.session_version + 1, updated_at: new Date().toISOString() }).eq("phone", phone);\n      if (updateError) return json({ error: "LOGOUT_FAILED" }, 400);\n      return json({ ok: true });\n    }\n\n    if (action === "validate") {
       const token = String(body.token ?? "");
       const { payload } = await jwtVerify(token, secret);
       const phone = String(payload.sub ?? "");
