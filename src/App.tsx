@@ -2,9 +2,12 @@ import { FormEvent, useEffect, useState } from "react";
 import { Gift, Home, Search, Ticket, Trophy, UserRound, LogOut, ArrowRight, Clock3 } from "lucide-react";
 
 type User = { phone: string; name: string; role: string };
-type Campaign = { id: string; title: string; description?: string; image_url?: string; status: string; end_at?: string; givways_prizes?: { id: string; name: string; quantity: number }[] };
+type Prize = { id: string; campaign_id: string; name: string; description?: string; image_url?: string; quantity: number };
+type Campaign = { id: string; title: string; description?: string; image_url?: string; status: string; start_at?: string; end_at?: string; drawn_at?: string; created_at?: string; prizes: Prize[]; entry_count: number };
 type Entry = { id: string; created_at: string; givways_campaigns?: { title: string; status: string } };
-type Winner = { id: string; drawn_at: string; givways_prizes?: { name: string }; givways_campaigns?: { title: string } };
+type PublicEntry = { id: string; campaign_id: string; created_at: string };
+type PublicWinner = { id: string; campaign_id: string; prize_id: string; drawn_at: string };
+type Winner = { id: string; drawn_at: string; prize_name: string; campaign_title: string };
 
 const base = "https://mvwflakurihhakdrlteg.supabase.co";
 const key = "sb_publishable_nGBEVnx4ZFHEe-ne3SzeOw_y3Lpt4nd";
@@ -84,6 +87,19 @@ export default function App() {
       }))
       .sort((a, b) => new Date(b.drawn_at).getTime() - new Date(a.drawn_at).getTime()));
     if (currentCredentials) {
+      try {
+        const admin = await call<{ campaigns: Omit<Campaign, "prizes" | "entry_count">[] }>(
+          apiUrl,
+          { action: "admin_campaigns", ...currentCredentials },
+        );
+        setCampaigns(admin.campaigns.map((campaign) => ({
+          ...campaign,
+          prizes: prizeRows.filter((prize) => prize.campaign_id === campaign.id),
+          entry_count: entryRows.filter((entry) => entry.campaign_id === campaign.id).length,
+        })));
+      } catch {
+        // Regular users keep the public campaign list.
+      }
       const personal = await call<{ entries: Entry[] }>(apiUrl, { action: "my_entries", ...currentCredentials });
       setEntries(personal.entries);
     } else {
