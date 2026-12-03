@@ -1,78 +1,127 @@
-import { useState } from "react";
-import { Gift, Home, Search, Ticket, Trophy, UserRound, Sparkles, Clock3, ArrowRight } from "lucide-react";
+import { FormEvent, useEffect, useState } from "react";
+import { Gift, Home, Search, Ticket, Trophy, UserRound, LogOut, ArrowRight, Clock3 } from "lucide-react";
 
-type Campaign = {
-  id: string;
-  title: string;
-  subtitle: string;
-  prize: string;
-  participants: string;
-  ends: string;
-  accent: string;
-};
+type User = { phone: string; name: string; role: string };
+type Campaign = { id: string; title: string; description?: string; image_url?: string; status: string; end_at?: string; givways_prizes?: { id: string; name: string; quantity: number }[] };
+type Entry = { id: string; created_at: string; givways_campaigns?: { title: string; status: string } };
+type Winner = { id: string; drawn_at: string; givways_prizes?: { name: string }; givways_campaigns?: { title: string } };
 
-const campaigns: Campaign[] = [
-  { id: "gw-001", title: "Gadget Impian", subtitle: "Kesempatan menang hadiah pilihan", prize: "Smartphone terbaru", participants: "1.284 peserta", ends: "2 hari lagi", accent: "violet" },
-  { id: "gw-002", title: "Weekend Treats", subtitle: "Rayakan akhir pekan bersama kami", prize: "Voucher belanja", participants: "856 peserta", ends: "4 hari lagi", accent: "orange" },
-  { id: "gw-003", title: "Creator Essentials", subtitle: "Perlengkapan untuk ide tanpa batas", prize: "Creator kit", participants: "642 peserta", ends: "6 hari lagi", accent: "blue" },
-];
+const base = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const authUrl = base + "/functions/v1/givways-auth";
+const apiUrl = base + "/functions/v1/givways-api";
+const drawUrl = base + "/functions/v1/givways-draw";
+async function call<T>(url: string, body: Record<string, unknown>, token?: string): Promise<T> {
+  if (!base || !key) throw new Error("Backend belum dikonfigurasi. Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY.");
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", apikey: key, ...(token ? { Authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || data.error || "Permintaan gagal.");
+  return data as T;
+}
+const date = (s?: string) => s ? new Date(s).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "—";
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState("Beranda");
+  const [tab, setTab] = useState("Beranda");
+  const [token, setToken] = useState(() => localStorage.getItem("givways_token") || "");
+  const [user, setUser] = useState<User | null>(null);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [winners, setWinners] = useState<Winner[]>([]);
   const [selected, setSelected] = useState<Campaign | null>(null);
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [phone, setPhone] = useState("");
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
-  return (
-    <div className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="#/"><span className="brand-mark"><Gift size={20} /></span><span>giveaway<span className="brand-dot">.</span></span></a>
-        <button className="avatar" aria-label="Profil"><UserRound size={19} /></button>
-      </header>
+  async function refresh(currentToken = token) {
+    const [c] = await Promise.all([call<{ campaigns: Campaign[] }>(apiUrl, { action: "campaigns" })]);
+    setCampaigns(c.campaigns);
+    if (currentToken) {
+      const [e, w] = await Promise.all([
+        call<{ entries: Entry[] }>(apiUrl, { action: "my_entries" }, currentToken),
+        call<{ winners: Winner[] }>(apiUrl, { action: "winners" }, currentToken),
+      ]);
+      setEntries(e.entries); setWinners(w.winners);
+    }
+  }
 
-      <main className="content">
-        <section className="welcome">
-          <div>
-            <span className="eyebrow"><Sparkles size={13} /> GIVEAWAY GRATIS</span>
-            <h1>Kesempatan baik<br />dimulai dari sini.</h1>
-            <p>Ikuti giveaway pilihan dan dapatkan kesempatan membawa pulang hadiah favoritmu.</p>
-          </div>
-          <div className="hero-art"><Gift size={66} strokeWidth={1.4} /><span className="spark spark-one">✦</span><span className="spark spark-two">✧</span></div>
-        </section>
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const c = await call<{ campaigns: Campaign[] }>(apiUrl, { action: "campaigns" });
+        if (active) setCampaigns(c.campaigns);
+        if (token) {
+          const result = await call<{ user: User }>(authUrl, { action: "validate", token });
+          if (active) setUser(result.user);
+          await refresh(token);
+        }
+      } catch (e) {
+        if (token) { localStorage.removeItem("givways_token"); setToken(""); }
+        if (active) setError(e instanceof Error ? e.message : "Gagal memuat aplikasi.");
+      } finally { if (active) setLoading(false); }
+    })();
+    return () => { active = false; };
+  }, []);
 
-        <section className="stats-row" aria-label="Ringkasan">
-          <div><strong>100%</strong><span>Gratis ikut</span></div>
-          <div><strong>Fair draw</strong><span>Pengundian acak</span></div>
-          <div><strong>1 akun</strong><span>1 kesempatan</span></div>
-        </section>
+  async function authenticate(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(""); setMessage("");
+    try {
+      const result = await call<{ user: User; token: string }>(authUrl, { action: mode, phone, password, ...(mode === "register" ? { name } : {}) });
+      localStorage.setItem("givways_token", result.token); setToken(result.token); setUser(result.user);
+      await refresh(result.token); setTab("Beranda"); setPassword(""); setMessage("Berhasil masuk.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Autentikasi gagal."); }
+    finally { setBusy(false); }
+  }
 
-        <section className="section-heading">
-          <div><span className="eyebrow muted">PILIHAN UNTUKMU</span><h2>Giveaway terbaru</h2></div>
-          <button className="text-link" onClick={() => setActiveTab("Jelajahi")}>Lihat semua <ArrowRight size={15} /></button>
-        </section>
+  async function logout() {
+    setBusy(true);
+    try { await call(authUrl, { action: "logout", token }); } catch { /* local session is still cleared */ }
+    localStorage.removeItem("givways_token"); setToken(""); setUser(null); setEntries([]); setTab("Beranda"); setBusy(false);
+  }
 
-        <div className="campaign-list">
-          {campaigns.map((campaign, index) => (
-            <button className="campaign-card" key={campaign.id} onClick={() => setSelected(campaign)}>
-              <div className={`campaign-art ${campaign.accent}`}><Gift size={34} /><span className="art-number">0{index + 1}</span></div>
-              <div className="campaign-info">
-                <span className="campaign-status"><span className="status-dot" /> BERLANGSUNG</span>
-                <h3>{campaign.title}</h3><p>{campaign.subtitle}</p>
-                <div className="campaign-meta"><span><Trophy size={13} /> {campaign.prize}</span><span><Clock3 size={13} /> {campaign.ends}</span></div>
-              </div>
-              <ArrowRight className="card-arrow" size={18} />
-            </button>
-          ))}
-        </div>
+  async function join(c: Campaign) {
+    if (!token) { setSelected(null); setTab("Profil"); setMessage("Masuk terlebih dahulu untuk ikut giveaway."); return; }
+    setBusy(true); setError("");
+    try { await call(apiUrl, { action: "join", campaign_id: c.id }, token); await refresh(); setSelected(null); setTab("Entri Saya"); setMessage("Berhasil mengikuti giveaway."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Gagal mengikuti giveaway."); }
+    finally { setBusy(false); }
+  }
 
-        {selected && <div className="modal-backdrop" role="presentation" onClick={() => setSelected(null)}><section className="detail-modal" role="dialog" aria-modal="true" aria-label="Detail giveaway" onClick={(event) => event.stopPropagation()}><button className="close-button" onClick={() => setSelected(null)}>×</button><span className="eyebrow">DETAIL GIVEAWAY</span><h2>{selected.title}</h2><p>{selected.subtitle}</p><div className="detail-prize"><Gift size={22} /><div><small>HADIAH</small><strong>{selected.prize}</strong></div></div><p className="detail-note">Login atau daftar menggunakan nomor telepon untuk mengikuti giveaway ini. Setiap pengguna hanya dapat mengirim satu entri per campaign.</p><button className="primary-button" onClick={() => { window.location.hash = "/login"; }}>Masuk untuk ikut <ArrowRight size={17} /></button></section></div>}
+  async function saveCampaign(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError("");
+    try { await call(apiUrl, { action: "admin_campaign_save", title, description, status: "draft" }, token); setTitle(""); setDescription(""); await refresh(); setMessage("Campaign berhasil dibuat."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Gagal menyimpan campaign."); }
+    finally { setBusy(false); }
+  }
 
-        <section className="invite-card"><div className="invite-icon"><Ticket size={22} /></div><div><strong>Satu langkah menuju hadiah.</strong><p>Buat akun gratis dan ikuti giveaway favoritmu.</p></div><ArrowRight size={18} /></section>
-      </main>
+  async function draw(c: Campaign) {
+    setBusy(true); setError("");
+    try { await call(drawUrl, { campaign_id: c.id }, token); await refresh(); setMessage("Pengundian selesai."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Pengundian gagal."); }
+    finally { setBusy(false); }
+  }
 
-      <nav className="bottom-nav" aria-label="Navigasi utama">
-        {[{ label: "Beranda", icon: Home }, { label: "Jelajahi", icon: Search }, { label: "Entri Saya", icon: Ticket }, { label: "Pemenang", icon: Trophy }, { label: "Profil", icon: UserRound }].map(({ label, icon: Icon }) => (
-          <button key={label} className={activeTab === label ? "nav-item active" : "nav-item"} onClick={() => setActiveTab(label)}><Icon size={19} strokeWidth={activeTab === label ? 2.5 : 1.8} /><span>{label}</span></button>
-        ))}
-      </nav>
-    </div>
-  );
+  return <div className="app-shell">
+    <header className="topbar"><a className="brand" href="#/"><span className="brand-mark"><Gift size={20}/></span><span>giveaway<span className="brand-dot">.</span></span></a>{user ? <button className="avatar" onClick={logout} aria-label="Keluar"><LogOut size={18}/></button> : <button className="avatar" onClick={() => setTab("Profil")} aria-label="Profil"><UserRound size={19}/></button>}</header>
+    <main className="content">
+      {error && <p className="feedback error" role="alert">{error}<button onClick={() => setError("")}>×</button></p>}
+      {message && <p className="feedback success" role="status">{message}<button onClick={() => setMessage("")}>×</button></p>}
+      {(tab === "Beranda" || tab === "Jelajahi") && <><section className="welcome"><div><span className="eyebrow">✦ GIVEAWAY GRATIS</span><h1>Kesempatan baik<br/>dimulai dari sini.</h1><p>Ikuti giveaway pilihan dan dapatkan kesempatan membawa pulang hadiah favoritmu.</p></div><div className="hero-art"><Gift size={66}/></div></section><section className="stats-row"><div><strong>100%</strong><span>Gratis ikut</span></div><div><strong>Fair draw</strong><span>Pengundian acak</span></div><div><strong>1 akun</strong><span>1 kesempatan</span></div></section><section className="section-heading"><div><span className="eyebrow muted">PILIHAN UNTUKMU</span><h2>{tab === "Beranda" ? "Giveaway terbaru" : "Jelajahi giveaway"}</h2></div><button className="text-link" onClick={() => setTab("Jelajahi")}>Lihat semua <ArrowRight size={15}/></button></section></>}
+      {loading ? <div className="empty-state">Memuat…</div> : (tab === "Beranda" || tab === "Jelajahi") && <div className="campaign-list">{campaigns.map((c,i)=><button className="campaign-card" key={c.id} onClick={()=>setSelected(c)}><div className={`campaign-art ${["violet","orange","blue"][i%3]}`}><Gift size={34}/></div><div className="campaign-info"><span className="campaign-status"><span className="status-dot"/> {c.status.toUpperCase()}</span><h3>{c.title}</h3><p>{c.description || "Ikuti kesempatan memenangkan hadiah menarik."}</p><div className="campaign-meta"><span><Trophy size={13}/> {c.givways_prizes?.length ?? 0} hadiah</span><span><Clock3 size={13}/> {date(c.end_at)}</span></div></div><ArrowRight className="card-arrow" size={18}/></button>)}{campaigns.length===0 && <div className="empty-state">Belum ada giveaway yang tersedia.</div>}</div>}
+      {tab === "Entri Saya" && <><h2>Entri saya</h2>{!user ? <div className="empty-state">Masuk untuk melihat riwayat keikutsertaan.</div> : entries.length ? entries.map(e=><article className="history-card" key={e.id}><Ticket/><div><strong>{e.givways_campaigns?.title || "Giveaway"}</strong><p>Diikuti {date(e.created_at)}</p></div></article>) : <div className="empty-state">Kamu belum mengikuti giveaway.</div>}</>}
+      {tab === "Pemenang" && <><h2>Daftar pemenang</h2>{winners.length ? winners.map(w=><article className="history-card" key={w.id}><Trophy/><div><strong>{w.givways_prizes?.name || "Hadiah"}</strong><p>{w.givways_campaigns?.title || "Giveaway"} · {date(w.drawn_at)}</p></div></article>) : <div className="empty-state">Belum ada pemenang yang diumumkan.</div>}</>}
+      {tab === "Profil" && !user && <section className="auth-card"><span className="eyebrow muted">AKUN GIVEAWAY</span><h2>{mode === "login" ? "Selamat datang kembali" : "Buat akun gratis"}</h2><p>Masuk menggunakan nomor telepon dan password.</p><form onSubmit={authenticate}>{mode === "register" && <label>Nama lengkap<input value={name} onChange={e=>setName(e.target.value)} minLength={2} maxLength={80} required/></label>}<label>Nomor telepon<input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="+62812xxxxxxxx" required/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={10} maxLength={72} required/></label><button className="primary-button" disabled={busy}>{busy ? "Memproses…" : mode === "login" ? "Masuk" : "Daftar"} <ArrowRight size={17}/></button></form><button className="text-link" onClick={()=>setMode(mode==="login"?"register":"login")}>{mode==="login"?"Belum punya akun? Daftar":"Sudah punya akun? Masuk"}</button></section>}
+      {tab === "Profil" && user && <section className="profile-card"><div className="profile-avatar"><UserRound size={26}/></div><h2>{user.name}</h2><p>{user.phone}</p><span className="role-pill">{user.role === "admin" ? "Administrator" : "Pengguna"}</span><button className="primary-button" onClick={logout}>Keluar <LogOut size={16}/></button></section>}
+      {tab === "Profil" && user?.role === "admin" && <section className="admin-card"><h2>Kelola campaign</h2><form onSubmit={saveCampaign}><label>Nama campaign<input value={title} onChange={e=>setTitle(e.target.value)} minLength={2} maxLength={160} required/></label><label>Deskripsi<textarea value={description} onChange={e=>setDescription(e.target.value)} rows={3}/></label><button className="primary-button" disabled={busy}>Buat campaign</button></form>{campaigns.filter(c=>c.status==="completed").map(c=><button key={c.id} className="text-link" onClick={()=>draw(c)} disabled={busy}>Undi: {c.title}</button>)}</section>}
+    </main>
+    {selected && <div className="modal-backdrop" onClick={()=>setSelected(null)}><section className="detail-modal" role="dialog" aria-modal="true" onClick={e=>e.stopPropagation()}><button className="close-button" onClick={()=>setSelected(null)}>×</button><span className="eyebrow">DETAIL GIVEAWAY</span><h2>{selected.title}</h2><p>{selected.description}</p><div className="detail-prize"><Gift size={22}/><div><small>HADIAH</small><strong>{selected.givways_prizes?.map(p=>p.name+" ×"+p.quantity).join(", ") || "Hadiah giveaway"}</strong></div></div><p className="detail-note">Berakhir: {date(selected.end_at)}. Satu akun hanya dapat mengirim satu entri.</p><button className="primary-button" onClick={()=>join(selected)} disabled={busy}>{user ? "Ikuti giveaway" : "Masuk untuk ikut"} <ArrowRight size={17}/></button></section></div>}
+    <nav className="bottom-nav">{[{label:"Beranda",icon:Home},{label:"Jelajahi",icon:Search},{label:"Entri Saya",icon:Ticket},{label:"Pemenang",icon:Trophy},{label:"Profil",icon:UserRound}].map(({label,icon:Icon})=><button key={label} className={tab===label?"nav-item active":"nav-item"} onClick={()=>setTab(label)}><Icon size={19}/><span>{label}</span></button>)}</nav>
+  </div>;
 }
