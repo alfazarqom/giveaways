@@ -62,7 +62,14 @@ Deno.serve(async (req: Request) => {
       return response(req, { campaigns: data ?? [] });
     }
 
-    if (action === "admin_campaigns") {\n      await authenticate(req, true);\n      const { data, error } = await db.from("givways_campaigns").select("id,title,description,status,start_at,end_at,drawn_at,givways_prizes(id,name,quantity)").order("created_at", { ascending: false });\n      if (error) throw new Error("CAMPAIGNS_UNAVAILABLE");\n      return response(req, { campaigns: data ?? [] });\n    }\n\n    if (action === "campaign") {
+    if (action === "admin_campaigns") {
+      await authenticate(req, true);
+      const { data, error } = await db.from("givways_campaigns").select("id,title,description,status,start_at,end_at,drawn_at,givways_prizes(id,name,quantity)").order("created_at", { ascending: false });
+      if (error) throw new Error("CAMPAIGNS_UNAVAILABLE");
+      return response(req, { campaigns: data ?? [] });
+    }
+
+    if (action === "campaign") {
       if (!isUuid(body.campaign_id)) return response(req, { error: "INVALID_CAMPAIGN_ID" }, 400);
       const { data, error } = await db.from("givways_campaigns")
         .select("id,title,description,image_url,status,start_at,end_at,created_at,givways_prizes(id,name,description,image_url,quantity)")
