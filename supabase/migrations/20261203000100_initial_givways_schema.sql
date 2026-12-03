@@ -1,7 +1,7 @@
 create extension if not exists pgcrypto;
 
 create table if not exists public.givways_users (
-  phone text primary key check (phone ~ '^\\+?[0-9]{8,15}$'),
+  phone text primary key check (phone ~ '^\+?[0-9]{8,15}$'),
   name text not null check (char_length(trim(name)) between 2 and 80),
   password_hash text not null,
   role text not null default 'user' check (role in ('user', 'admin')),
@@ -86,49 +86,33 @@ declare
   v_winners jsonb := '[]'::jsonb;
   v_count integer;
 begin
-  select * into v_campaign
-  from public.givways_campaigns
-  where id = p_campaign_id
-  for update;
+  select * into v_campaign from public.givways_campaigns
+  where id = p_campaign_id for update;
 
   if not found then raise exception 'CAMPAIGN_NOT_FOUND'; end if;
-  if v_campaign.status <> 'completed' then
-    raise exception 'CAMPAIGN_MUST_BE_COMPLETED_BEFORE_DRAW';
-  end if;
-  if v_campaign.drawn_at is not null then
-    raise exception 'CAMPAIGN_ALREADY_DRAWN';
-  end if;
+  if v_campaign.status <> 'completed' then raise exception 'CAMPAIGN_MUST_BE_COMPLETED_BEFORE_DRAW'; end if;
+  if v_campaign.drawn_at is not null then raise exception 'CAMPAIGN_ALREADY_DRAWN'; end if;
 
   for v_prize in
-    select * from public.givways_prizes
-    where campaign_id = p_campaign_id
-    order by created_at, id
+    select * from public.givways_prizes where campaign_id = p_campaign_id order by created_at, id
   loop
     for v_count in 1..v_prize.quantity loop
-      select e.* into v_entry
-      from public.givways_entries e
+      select e.* into v_entry from public.givways_entries e
       where e.campaign_id = p_campaign_id
         and not exists (select 1 from public.givways_winners w where w.entry_id = e.id)
-      order by gen_random_uuid()
-      limit 1
-      for update skip locked;
-
+      order by gen_random_uuid() limit 1 for update skip locked;
       if not found then exit; end if;
 
       insert into public.givways_winners(campaign_id, prize_id, entry_id)
       values (p_campaign_id, v_prize.id, v_entry.id);
-
       v_winners := v_winners || jsonb_build_array(jsonb_build_object(
-        'prize_id', v_prize.id,
-        'prize_name', v_prize.name,
-        'entry_id', v_entry.id,
-        'user_phone', v_entry.user_phone
+        'prize_id', v_prize.id, 'prize_name', v_prize.name,
+        'entry_id', v_entry.id, 'user_phone', v_entry.user_phone
       ));
     end loop;
   end loop;
 
-  update public.givways_campaigns
-  set drawn_at = now(), updated_at = now()
+  update public.givways_campaigns set drawn_at = now(), updated_at = now()
   where id = p_campaign_id;
 
   return jsonb_build_object('campaign_id', p_campaign_id, 'drawn_at', now(), 'winners', v_winners);
