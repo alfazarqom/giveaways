@@ -75,7 +75,7 @@ Deno.serve(async (req: Request) => {
     if (action === "logout") {
       const phone = normalizePhone(body.phone);
       const token = String(body.session_token ?? "");
-      if (!/^\\+62[0-9]{8,13}$/.test(phone) || !token) return json({ error: "SESSION_INVALID" }, 401);
+      if (!/^\+62[0-9]{8,13}$/.test(phone) || !token) return json({ error: "SESSION_INVALID" }, 401);
       const { data, error } = await db.from("givways_users").select("metadata").eq("phone", phone).maybeSingle();
       if (error || !data) return json({ error: "SESSION_INVALID" }, 401);
       const metadata = data.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata) ? data.metadata as Record<string, unknown> : {};
