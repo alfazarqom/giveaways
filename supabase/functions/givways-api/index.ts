@@ -24,14 +24,14 @@ async function authenticate(body: Record<string, unknown>, adminOnly = false) {
   let digits = rawPhone.startsWith("62") ? rawPhone.slice(2) : rawPhone;
   digits = digits.replace(/^0+/, "");
   const phone = digits ? "+62" + digits : "";
-  const password = String(body.password ?? "");
-  if (!/^\+62[0-9]{8,13}$/.test(phone) || !password || password.length > 72) throw new Error("UNAUTHORIZED");
-  const { data, error } = await db.from("givways_users")
-    .select("phone,name,password_hash,role,status")
-    .eq("phone", phone).maybeSingle();
-  if (error || !data || data.status !== "active" || !(await bcrypt.compare(password, data.password_hash))) {
-    throw new Error("UNAUTHORIZED");
-  }
+  const token = String(body.session_token ?? "");
+  if (!/^\+62[0-9]{8,13}$/.test(phone) || !token) throw new Error("UNAUTHORIZED");
+  const { data, error } = await db.from("givways_users").select("phone,name,role,status,metadata").eq("phone", phone).maybeSingle();
+  const metadata = data?.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata) ? data.metadata as Record<string, unknown> : {};
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const tokenHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const expiresAt = Date.parse(String(metadata.givways_session_expires_at ?? ""));
+  if (error || !data || data.status !== "active" || metadata.givways_session_hash !== tokenHash || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error("UNAUTHORIZED");
   if (adminOnly && data.role !== "admin") throw new Error("FORBIDDEN");
   return data;
 }
