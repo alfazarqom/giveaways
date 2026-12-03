@@ -58,6 +58,8 @@ export default function App() {
       try {
         const c = await call<{ campaigns: Campaign[] }>(apiUrl, { action: "campaigns" });
         if (active) setCampaigns(c.campaigns);
+        const publicWinners = await call<{ winners: Winner[] }>(apiUrl, { action: "winners" });
+        if (active) setWinners(publicWinners.winners);
         if (token) {
           const result = await call<{ user: User }>(authUrl, { action: "validate", token });
           if (active) setUser(result.user);
