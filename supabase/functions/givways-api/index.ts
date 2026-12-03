@@ -133,7 +133,7 @@ Deno.serve(async (req: Request) => {
         title,
         description: typeof body.description === "string" ? body.description.slice(0, 10000) : null,
         image_url: typeof body.image_url === "string" ? body.image_url.slice(0, 2048) : null,
-        status: ["draft", "scheduled", "active", "completed", "cancelled"].includes(body.status) ? body.status : "draft",
+        status: typeof body.status === "string" && ["draft", "scheduled", "active", "completed", "cancelled"].includes(body.status) ? body.status : "draft",
         start_at: body.start_at || null,
         end_at: body.end_at || null,
         settings: body.settings && typeof body.settings === "object" && !Array.isArray(body.settings) ? body.settings : {},
@@ -172,11 +172,12 @@ Deno.serve(async (req: Request) => {
 
     if (action === "admin_campaign_status") {
       await authenticate(body, true);
-      if (!isUuid(body.campaign_id) || !["active", "completed", "cancelled"].includes(body.status)) {
+      const status = body.status;
+      if (!isUuid(body.campaign_id) || typeof status !== "string" || !["active", "completed", "cancelled"].includes(status)) {
         return response(req, { error: "INVALID_CAMPAIGN_STATUS" }, 400);
       }
       const { data, error } = await db.from("givways_campaigns")
-        .update({ status: body.status, updated_at: new Date().toISOString() })
+        .update({ status, updated_at: new Date().toISOString() })
         .eq("id", body.campaign_id).select("id,status").single();
       if (error) return response(req, { error: "CAMPAIGN_STATUS_UPDATE_FAILED" }, 400);
       return response(req, { campaign: data });
