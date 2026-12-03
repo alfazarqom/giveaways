@@ -11,8 +11,8 @@ const key = "sb_publishable_nGBEVnx4ZFHEe-ne3SzeOw_y3Lpt4nd";
 const authUrl = base + "/functions/v1/givways-auth";
 const apiUrl = base + "/functions/v1/givways-api";
 const drawUrl = base + "/functions/v1/givways-draw";
-async function call<T>(url: string, body: Record<string, unknown>, token?: string): Promise<T> {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", apikey: key, ...(token ? { Authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body) });
+async function call<T>(url: string, body: Record<string, unknown>): Promise<T> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", apikey: key }, body: JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new Error(data.message || data.error || "Permintaan gagal.");
   return data as T;
@@ -27,7 +27,7 @@ const normalizeLocalPhone = (value: string) => {
 
 export default function App() {
   const [tab, setTab] = useState("Beranda");
-  const [token, setToken] = useState(() => localStorage.getItem("givways_token") || "");
+  const [credentials, setCredentials] = useState<{ phone: string; password: string } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -47,15 +47,15 @@ export default function App() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  async function refresh(currentToken = token) {
+  async function refresh(currentCredentials = credentials) {
     const [c, w] = await Promise.all([
       call<{ campaigns: Campaign[] }>(apiUrl, { action: "campaigns" }),
       call<{ winners: Winner[] }>(apiUrl, { action: "winners" }),
     ]);
     setCampaigns(c.campaigns); setWinners(w.winners);
-    if (currentToken) {
-      try { const admin = await call<{ campaigns: Campaign[] }>(apiUrl, { action: "admin_campaigns" }, currentToken); setCampaigns(admin.campaigns); } catch { /* non-admin users see public campaigns */ }
-      const e = await call<{ entries: Entry[] }>(apiUrl, { action: "my_entries" }, currentToken);
+    if (currentCredentials) {
+      try { const admin = await call<{ campaigns: Campaign[] }>(apiUrl, { action: "admin_campaigns", ...currentCredentials }); setCampaigns(admin.campaigns); } catch { /* non-admin users see public campaigns */ }
+      const e = await call<{ entries: Entry[] }>(apiUrl, { action: "my_entries", ...currentCredentials });
       setEntries(e.entries);
     }
   }
@@ -68,13 +68,8 @@ export default function App() {
         if (active) setCampaigns(c.campaigns);
         const publicWinners = await call<{ winners: Winner[] }>(apiUrl, { action: "winners" });
         if (active) setWinners(publicWinners.winners);
-        if (token) {
-          const result = await call<{ user: User }>(authUrl, { action: "validate", token });
-          if (active) setUser(result.user);
-          await refresh(token);
-        }
+        // Login is intentionally not persisted: this app does not create server sessions.
       } catch (e) {
-        if (token) { localStorage.removeItem("givways_token"); setToken(""); }
         if (active) setError(e instanceof Error ? e.message : "Gagal memuat aplikasi.");
       } finally { if (active) setLoading(false); }
     })();
@@ -84,51 +79,51 @@ export default function App() {
   async function authenticate(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(""); setMessage("");
     try {
-      const result = await call<{ user: User; token: string }>(authUrl, { action: mode, phone: "+62" + phone, password, ...(mode === "register" ? { name } : {}) });
-      localStorage.setItem("givways_token", result.token); setToken(result.token); setUser(result.user);
-      await refresh(result.token); setTab("Beranda"); setPassword(""); setMessage("Berhasil masuk.");
+      const loginCredentials = { phone: "+62" + phone, password };
+      const result = await call<{ user: User }>(authUrl, { action: mode, ...loginCredentials, ...(mode === "register" ? { name } : {}) });
+      setCredentials(loginCredentials); setUser(result.user);
+      await refresh(loginCredentials); setTab("Beranda"); setPassword(""); setMessage("Berhasil masuk.");
     } catch (e) { setError(e instanceof Error ? e.message : "Autentikasi gagal."); }
     finally { setBusy(false); }
   }
 
   async function logout() {
     setBusy(true);
-    try { await call(authUrl, { action: "logout", token }); } catch { /* local session is still cleared */ }
-    localStorage.removeItem("givways_token"); setToken(""); setUser(null); setEntries([]); setTab("Beranda"); setBusy(false);
+    setCredentials(null); setUser(null); setEntries([]); setTab("Beranda"); setBusy(false);
   }
 
   async function join(c: Campaign) {
-    if (!token) { setSelected(null); setTab("Profil"); setMessage("Masuk terlebih dahulu untuk ikut giveaway."); return; }
+    if (!credentials) { setSelected(null); setTab("Profil"); setMessage("Masuk terlebih dahulu untuk ikut giveaway."); return; }
     setBusy(true); setError("");
-    try { await call(apiUrl, { action: "join", campaign_id: c.id }, token); await refresh(); setSelected(null); setTab("Entri Saya"); setMessage("Berhasil mengikuti giveaway."); }
+    try { await call(apiUrl, { action: "join", campaign_id: c.id, ...credentials }); await refresh(); setSelected(null); setTab("Entri Saya"); setMessage("Berhasil mengikuti giveaway."); }
     catch (e) { setError(e instanceof Error ? e.message : "Gagal mengikuti giveaway."); }
     finally { setBusy(false); }
   }
 
   async function saveCampaign(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
-    try { await call(apiUrl, { action: "admin_campaign_save", title, description, status: "draft" }, token); setTitle(""); setDescription(""); await refresh(); setMessage("Campaign berhasil dibuat."); }
+    try { await call(apiUrl, { action: "admin_campaign_save", title, description, status: "draft", ...credentials }); setTitle(""); setDescription(""); await refresh(); setMessage("Campaign berhasil dibuat."); }
     catch (e) { setError(e instanceof Error ? e.message : "Gagal menyimpan campaign."); }
     finally { setBusy(false); }
   }
 
   async function savePrize(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
-    try { await call(apiUrl, { action: "admin_prize_save", campaign_id: prizeCampaign, name: prizeName, quantity: Number(prizeQuantity) }, token); setPrizeName(""); await refresh(); setMessage("Hadiah berhasil disimpan."); }
+    try { await call(apiUrl, { action: "admin_prize_save", campaign_id: prizeCampaign, name: prizeName, quantity: Number(prizeQuantity), ...credentials }); setPrizeName(""); await refresh(); setMessage("Hadiah berhasil disimpan."); }
     catch (e) { setError(e instanceof Error ? e.message : "Gagal menyimpan hadiah."); }
     finally { setBusy(false); }
   }
 
   async function changeStatus(c: Campaign, status: string) {
     setBusy(true); setError("");
-    try { await call(apiUrl, { action: "admin_campaign_status", campaign_id: c.id, status }, token); await refresh(); setMessage("Status campaign diperbarui."); }
+    try { await call(apiUrl, { action: "admin_campaign_status", campaign_id: c.id, status, ...credentials }); await refresh(); setMessage("Status campaign diperbarui."); }
     catch (e) { setError(e instanceof Error ? e.message : "Gagal memperbarui status."); }
     finally { setBusy(false); }
   }
 
   async function draw(c: Campaign) {
     setBusy(true); setError("");
-    try { await call(drawUrl, { campaign_id: c.id }, token); await refresh(); setMessage("Pengundian selesai."); }
+    try { await call(drawUrl, { campaign_id: c.id, ...credentials }); await refresh(); setMessage("Pengundian selesai."); }
     catch (e) { setError(e instanceof Error ? e.message : "Pengundian gagal."); }
     finally { setBusy(false); }
   }
