@@ -21,7 +21,7 @@ const date = (s?: string) => s ? new Date(s).toLocaleDateString("id-ID", { day: 
 const normalizeLocalPhone = (value: string) => {
   let digits = value.replace(/\D/g, "");
   if (digits.startsWith("62")) digits = digits.slice(2);
-  else if (digits.startsWith("0")) digits = digits.replace(/^0+/, "");
+  digits = digits.replace(/^0+/, "");
   return digits;
 };
 
