@@ -33,7 +33,10 @@ export default function App() {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");\n  const [prizeCampaign, setPrizeCampaign] = useState("");\n  const [prizeName, setPrizeName] = useState("");\n  const [prizeQuantity, setPrizeQuantity] = useState("1");
+  const [description, setDescription] = useState("");
+  const [prizeCampaign, setPrizeCampaign] = useState("");
+  const [prizeName, setPrizeName] = useState("");
+  const [prizeQuantity, setPrizeQuantity] = useState("1");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,7 +107,21 @@ export default function App() {
     finally { setBusy(false); }
   }
 
-  async function savePrize(event: FormEvent) {\n    event.preventDefault(); setBusy(true); setError("");\n    try { await call(apiUrl, { action: "admin_prize_save", campaign_id: prizeCampaign, name: prizeName, quantity: Number(prizeQuantity) }, token); setPrizeName(""); await refresh(); setMessage("Hadiah berhasil disimpan."); }\n    catch (e) { setError(e instanceof Error ? e.message : "Gagal menyimpan hadiah."); }\n    finally { setBusy(false); }\n  }\n\n  async function changeStatus(c: Campaign, status: string) {\n    setBusy(true); setError("");\n    try { await call(apiUrl, { action: "admin_campaign_status", campaign_id: c.id, status }, token); await refresh(); setMessage("Status campaign diperbarui."); }\n    catch (e) { setError(e instanceof Error ? e.message : "Gagal memperbarui status."); }\n    finally { setBusy(false); }\n  }\n\n  async function draw(c: Campaign) {
+  async function savePrize(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError("");
+    try { await call(apiUrl, { action: "admin_prize_save", campaign_id: prizeCampaign, name: prizeName, quantity: Number(prizeQuantity) }, token); setPrizeName(""); await refresh(); setMessage("Hadiah berhasil disimpan."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Gagal menyimpan hadiah."); }
+    finally { setBusy(false); }
+  }
+
+  async function changeStatus(c: Campaign, status: string) {
+    setBusy(true); setError("");
+    try { await call(apiUrl, { action: "admin_campaign_status", campaign_id: c.id, status }, token); await refresh(); setMessage("Status campaign diperbarui."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Gagal memperbarui status."); }
+    finally { setBusy(false); }
+  }
+
+  async function draw(c: Campaign) {
     setBusy(true); setError("");
     try { await call(drawUrl, { campaign_id: c.id }, token); await refresh(); setMessage("Pengundian selesai."); }
     catch (e) { setError(e instanceof Error ? e.message : "Pengundian gagal."); }
