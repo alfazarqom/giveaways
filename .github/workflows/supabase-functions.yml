@@ -48,3 +48,6 @@ jobs:
 
       - name: Deploy givways-draw
         run: supabase functions deploy givways-draw --project-ref "$PROJECT_REF"
+
+      - name: Deploy givways-public-data
+        run: supabase functions deploy givways-public-data --project-ref "$PROJECT_REF"
