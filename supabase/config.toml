@@ -1,5 +1,8 @@
 [functions.givways-auth]
 verify_jwt = false
 
+[functions.givways-api]
+verify_jwt = false
+
 [functions.givways-draw]
 verify_jwt = false
